@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Linear Probing — Animation</title>
+  <link rel="stylesheet" href="shared.css">
+</head>
+
+<body>
+
+  <h1>Linear Probing Insertion</h1>
+  <p class="subtitle">Step-by-step animation &nbsp;·&nbsp; Collisions resolve to (index + 1) % tableSize</p>
+
+  <div class="stage">
+
+    <!-- Key selector -->
+    <div class="key-picker">
+      <label>Insert multiple keys to see collisions:</label>
+      <span class="key-chip selected" onclick="selectKey(this, 10)">10</span>
+      <span class="key-chip" onclick="selectKey(this, 17)">17</span>
+      <span class="key-chip" onclick="selectKey(this, 24)">24</span>
+      <span class="key-chip" onclick="selectKey(this, 42)">42</span>
+      <span class="key-chip" onclick="selectKey(this, 5)">5</span>
+    </div>
+
+    <!-- Progress dots -->
+    <div class="progress" id="progress-dots"></div>
+
+    <!-- Funnel animation -->
+    <div class="funnel-wrap">
+      <svg id="funnel-svg" width="630" height="165" viewBox="0 0 420 110">
+        <!-- Key pill flying in -->
+        <g id="funnel-key" style="opacity:0">
+          <rect x="175" y="6" width="70" height="32" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+          <text id="funnel-key-text" x="210" y="27" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif"
+            font-size="16" font-weight="700" fill="#2563eb">10</text>
+        </g>
+        <!-- Funnel shape -->
+        <g id="funnel-shape" opacity="0.5">
+          <polygon points="100,48 320,48 260,95 160,95" fill="none" stroke="#cbd5e1" stroke-width="1.5" />
+          <text x="210" y="80" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11"
+            fill="#94a3b8">hash(key)</text>
+        </g>
+        <!-- Hash arrow down -->
+        <g id="funnel-arrow" opacity="0">
+          <line x1="210" y1="95" x2="210" y2="108" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 2" />
+        </g>
+        <!-- Binary/chars display -->
+        <g id="funnel-bits" opacity="0">
+          <text id="funnel-bits-text" x="210" y="67" text-anchor="middle" font-family="'Courier New',monospace"
+            font-size="12" font-weight="700" fill="#000000"></text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Formula display -->
+    <div class="formula-box" id="formula-box">
+      <span class="fstep">Select a key above and press Next Step to begin</span>
+    </div>
+
+    <!-- Hash table -->
+    <div class="table-title">Hash Table (size = 7)</div>
+    <div class="hash-table" id="hash-table"></div>
+
+    <!-- Legend -->
+    <div class="legend">
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#f8fafc;border:2px solid #cbd5e1;"></div> Empty slot
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#fffbeb;border:2px solid #f59e0b;"></div> Search / Target
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#fef2f2;border:2px solid #ef4444;"></div> Collision
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#ecfdf5;border:2px solid #10b981;"></div> Inserted
+      </div>
+    </div>
+
+    <!-- Step info -->
+    <div class="step-info" id="step-info">
+      <div class="step-num">Ready</div>
+      Pick any key and click <b>Next Step</b> to start mapping <b class="code">10</b>.
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button class="btn-secondary" onclick="prevStep()">← Back</button>
+      <button class="btn-primary" onclick="nextStep()">Next Step →</button>
+      <button class="btn-secondary" onclick="autoPlay()">▶ Auto Play</button>
+      <button class="btn-reset" onclick="resetAll()">↺ Reset Table</button>
+      <span class="step-counter" id="step-counter">Step 0 / 4</span>
+    </div>
+  </div>
+
+  <script>
+    const TABLE_SIZE = 7;
+    let currentKey = 10;
+    let currentStep = 0;
+    let autoTimer = null;
+    let insertedKeys = {}; // index -> key
+    let steps = [];
+
+    function generateSteps(key) {
+      let computed = [];
+      let init_idx = key % TABLE_SIZE;
+      let idx = init_idx;
+      let probes = 0;
+
+      computed.push({
+        id: 'start',
+        info: ['Step 1', `Key <b class="code">${key}</b> to insert.`],
+        formula: `${key}`,
+        funnelState: 'show-key',
+        highlight: null
+      });
+
+      computed.push({
+        id: 'apply',
+        info: ['Step 2', `Apply hash function: <span class="code">hash(key) = key % ${TABLE_SIZE}</span>`],
+        formula: `hash(${key}) = ${key} % ${TABLE_SIZE}`,
+        funnelState: 'show-funnel',
+        highlight: null
+      });
+
+      computed.push({
+        id: 'compute',
+        info: ['Step 3', `Initial target index is <b class="code">${init_idx}</b>.`],
+        formula: `${key} % ${TABLE_SIZE} = ${init_idx}`,
+        funnelState: 'show-bits',
+        highlight: null
+      });
+
+      while (true) {
+        if (insertedKeys[idx] === undefined) {
+          computed.push({
+            id: 'highlight',
+            info: ['Step X', probes === 0 ? `Bucket <b class="code">[${idx}]</b> is empty. Valid target!` : `Bucket <b class="code">[${idx}]</b> is empty. Target found!`],
+            formula: probes === 0 ? `Bucket index = ${idx}` : `Found empty bucket at ${idx}`,
+            funnelState: 'show-arrow',
+            highlight: idx
+          });
+
+          computed.push({
+            id: 'insert',
+            info: ['✅ Inserted!', `Key <b class="code">${key}</b> stored at index <b class="code">${idx}</b>. Done!`],
+            formula: `table[${idx}] = ${key}  ✓`,
+            funnelState: 'done',
+            highlight: idx,
+            insertAt: idx
+          });
+          break;
+        } else {
+          computed.push({
+            id: 'collision',
+            info: ['Step X', `Bucket <b class="code">[${idx}]</b> is already occupied (contains ${insertedKeys[idx]}). Collision!`],
+            formula: `table[${idx}] is occupied ❌`,
+            funnelState: 'show-arrow',
+            highlight: idx,
+            isCollision: true
+          });
+
+          let next_idx = (idx + 1) % TABLE_SIZE;
+          probes++;
+
+          if (probes >= TABLE_SIZE) {
+            computed.push({
+              id: 'full',
+              info: ['❌ Table Full!', 'No empty buckets available.'],
+              formula: 'Table is full!',
+              funnelState: 'done',
+              highlight: null
+            });
+            break;
+          }
+
+          computed.push({
+            id: 'probe',
+            info: ['Step X', `Linear Probe: checking next bucket <span class="code">(${idx} + 1) % ${TABLE_SIZE} = ${next_idx}</span>`],
+            formula: `Next index = ${next_idx}`,
+            funnelState: 'show-arrow',
+            highlight: next_idx,
+            isProbe: true
+          });
+          idx = next_idx;
+        }
+      }
+
+      let t = computed.length;
+      computed.forEach((c, i) => {
+          if (c.info[0].startsWith('Step')) {
+              c.info[0] = `Step ${i + 1} of ${t} — ` + (c.isCollision ? 'Collision!' : (c.isProbe ? 'Linear Probe' : (i < 3 ? 'Process' : 'Check Bucket')));
+          }
+      });
+
+      return computed;
+    }
+
+    function buildTable() {
+      const wrap = document.getElementById('hash-table');
+      wrap.innerHTML = '';
+      for (let i = 0; i < TABLE_SIZE; i++) {
+        const bucket = document.createElement('div');
+        bucket.className = 'bucket';
+        bucket.innerHTML = `
+          <div class="bucket-index">[${i}]</div>
+          <div class="bucket-cell" id="cell-${i}">${insertedKeys[i] !== undefined ? insertedKeys[i] : ''}</div>
+        `;
+        if (insertedKeys[i] !== undefined) {
+          setTimeout(() => {
+            const el = document.getElementById(`cell-${i}`);
+            if (el) el.classList.add('filled');
+          }, 10);
+        }
+        wrap.appendChild(bucket);
+      }
+    }
+
+    function buildDots() {
+      const wrap = document.getElementById('progress-dots');
+      wrap.innerHTML = '';
+      for (let i = 0; i < steps.length; i++) {
+        const d = document.createElement('div');
+        d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+        wrap.appendChild(d);
+      }
+    }
+
+    function renderFormula(text, key) {
+      const f = document.getElementById('formula-box');
+      let html = text
+        .replace(/table\[(\d+)\]\s*=\s*(\S+)\s*✓/, (_, i, v) =>
+          `<span class="fkey">table[${i}]</span> <span class="feq">=</span> <span class="fresult">${v}</span> <span style="color:#34d399">✓</span>`)
+        .replace(/table\[(\d+)\]\s*is occupied\s*❌/, (_, i) =>
+          `<span class="fkey">table[${i}]</span> <span class="feq" style="color:#ef4444">is occupied ❌</span>`)
+        .replace(/hash\((\d+)\)\s*=\s*(\d+)\s*%\s*(\d+)/, (_, k, k2, s) =>
+          `<span class="fkey">hash(${k})</span> <span class="feq">=</span> <span class="fkey">${k2}</span> <span class="fop">%</span> <span class="fmod">${s}</span>`)
+        .replace(/^(\d+)\s*%\s*(\d+)\s*=\s*(\d+)$/, (_, k, s, r) =>
+          `<span class="fkey">${k}</span> <span class="fop">%</span> <span class="fmod">${s}</span> <span class="feq">=</span> <span class="fresult">${r}</span>`)
+        .replace(/^Bucket index\s*=\s*(\d+)$/, (_, r) =>
+          `Target index <span class="feq">=</span> <span class="fresult" style="color:#f59e0b">${r}</span>`)
+        .replace(/^Found empty bucket at\s*(\d+)$/, (_, r) =>
+          `Empty bucket <span class="feq">=</span> <span class="fresult" style="color:#34d399">${r}</span>`)
+        .replace(/^Next index\s*=\s*(\d+)$/, (_, r) =>
+          `Next probe <span class="feq">=</span> <span class="fresult" style="color:#f59e0b">${r}</span>`)
+        .replace(/^Table is full!$/, () => `<span class="feq" style="color:#ef4444">Table is full!</span>`)
+        .replace(/^(\d+)$/, k =>
+          `Key: <span class="fkey">${k}</span>`);
+
+      f.innerHTML = html;
+    }
+
+    function setFunnelState(state, key) {
+      const fKey = document.getElementById('funnel-key');
+      const fShape = document.getElementById('funnel-shape');
+      const fArrow = document.getElementById('funnel-arrow');
+      const fBits = document.getElementById('funnel-bits');
+      const fText = document.getElementById('funnel-key-text');
+      const bText = document.getElementById('funnel-bits-text');
+
+      fText.textContent = key;
+      bText.textContent = key + ' % ' + TABLE_SIZE + ' = ' + (key % TABLE_SIZE);
+
+      fKey.style.opacity = state !== 'done' ? '1' : '0';
+      fShape.style.opacity = ['show-funnel', 'show-bits', 'show-arrow', 'done'].includes(state) ? '1' : '0.25';
+      fArrow.style.opacity = ['show-arrow', 'done'].includes(state) ? '1' : '0';
+      fBits.style.opacity = ['show-bits', 'show-arrow'].includes(state) ? '1' : '0';
+    }
+
+    function highlightCell(idx, isCollision) {
+      for (let i = 0; i < TABLE_SIZE; i++) {
+        const c = document.getElementById(`cell-${i}`);
+        if (!c) continue;
+        c.classList.remove('highlight', 'collision');
+      }
+      if (idx !== null) {
+        const c = document.getElementById(`cell-${idx}`);
+        if (c) {
+          if (isCollision) c.classList.add('collision');
+          else c.classList.add('highlight');
+        }
+      }
+    }
+
+    function applyStep(step) {
+      if (step < 0) {
+         document.getElementById('step-info').innerHTML = `<div class="step-num">Ready</div>Pick any key and click <b>Next Step</b> to map <b class="code">${currentKey}</b>.`;
+         document.getElementById('formula-box').innerHTML = `<span class="fstep">Selected key ${currentKey}. Press Next Step to begin</span>`;
+         setFunnelState('idle', currentKey);
+         highlightCell(null, false);
+         document.getElementById('step-counter').textContent = `Step 0 / ${steps.length}`;
+         buildDots();
+         return;
+      }
+
+      const s = steps[step];
+      const key = currentKey;
+
+      const si = document.getElementById('step-info');
+      si.innerHTML = `<div class="step-num">${s.info[0]}</div>${s.info[1]}`;
+
+      renderFormula(s.formula, key);
+      setFunnelState(s.funnelState, key);
+      highlightCell(s.highlight, s.isCollision);
+
+      if (s.id === 'insert') {
+        const c = document.getElementById(`cell-${s.insertAt}`);
+        if (c && !c.classList.contains('filled')) {
+          c.textContent = key;
+          c.classList.add('filled', 'just-inserted');
+          c.classList.remove('highlight', 'collision');
+          insertedKeys[s.insertAt] = key;
+          
+          let chip = document.querySelector('.key-chip.selected');
+          if(chip) chip.classList.add('inserted');
+          
+          setTimeout(() => c.classList.remove('just-inserted'), 600);
+        }
+      }
+
+      document.getElementById('step-counter').textContent = `Step ${step + 1} / ${steps.length}`;
+      buildDots();
+    }
+
+    function nextStep() {
+      if (currentStep < steps.length) {
+        currentStep++;
+        applyStep(currentStep - 1);
+      }
+    }
+
+    function prevStep() {
+      if (currentStep > 0) {
+        currentStep--;
+        let prevS = steps[currentStep];
+        if (prevS && prevS.id === 'insert') {
+           const c = document.getElementById(`cell-${prevS.insertAt}`);
+           if (c) {
+               c.textContent = '';
+               c.classList.remove('filled', 'highlight', 'collision');
+               delete insertedKeys[prevS.insertAt];
+               
+               let chip = document.querySelector('.key-chip.selected');
+               if(chip) chip.classList.remove('inserted');
+           }
+        }
+        applyStep(currentStep - 1);
+      }
+    }
+
+    function autoPlay() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; return; }
+      autoTimer = setInterval(() => {
+        if (currentStep >= steps.length) { clearInterval(autoTimer); autoTimer = null; return; }
+        nextStep();
+      }, 1200);
+    }
+
+    function resetAll() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      insertedKeys = {};
+      document.querySelectorAll('.key-chip').forEach(c => c.classList.remove('inserted'));
+      selectKey(document.querySelector('.key-chip'), 10);
+    }
+
+    function selectKey(el, key) {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      document.querySelectorAll('.key-chip').forEach(c => c.classList.remove('selected'));
+      el.classList.add('selected');
+      currentKey = key;
+      currentStep = 0;
+      steps = generateSteps(currentKey);
+      
+      buildTable();
+      applyStep(-1);
+    }
+
+    // Init with key 10
+    steps = generateSteps(currentKey);
+    buildTable();
+    applyStep(-1);
+
+  </script>
+
+</body>
+
+</html>

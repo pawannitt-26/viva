@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hash Table Insertion — Animation</title>
+  <link rel="stylesheet" href="shared.css">
+</head>
+
+<body>
+
+  <h1>Hash Table Insertion</h1>
+  <p class="subtitle">Step-by-step animation &nbsp;·&nbsp; hash(key) = key % tableSize</p>
+
+  <div class="stage">
+
+    <!-- Key selector -->
+    <div class="key-picker">
+      <label>Choose key to insert:</label>
+      <span class="key-chip selected" onclick="selectKey(this, 42)">42</span>
+      <span class="key-chip" onclick="selectKey(this, 17)">17</span>
+      <span class="key-chip" onclick="selectKey(this, 63)">63</span>
+      <span class="key-chip" onclick="selectKey(this, 5)">5</span>
+      <span class="key-chip" onclick="selectKey(this, 88)">88</span>
+    </div>
+
+    <!-- Progress dots -->
+    <div class="progress" id="progress-dots"></div>
+
+    <!-- Funnel animation -->
+    <div class="funnel-wrap">
+      <svg id="funnel-svg" width="420" height="110" viewBox="0 0 420 110">
+        <!-- Key pill flying in -->
+        <g id="funnel-key" style="opacity:0">
+          <rect x="175" y="6" width="70" height="32" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+          <text id="funnel-key-text" x="210" y="27" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif"
+            font-size="16" font-weight="700" fill="#2563eb">42</text>
+        </g>
+        <!-- Funnel shape -->
+        <g id="funnel-shape" opacity="0.5">
+          <polygon points="100,48 320,48 260,95 160,95" fill="none" stroke="#cbd5e1" stroke-width="1.5" />
+          <text x="210" y="80" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11"
+            fill="#94a3b8">hash(key)</text>
+        </g>
+        <!-- Hash arrow down -->
+        <g id="funnel-arrow" opacity="0">
+          <line x1="210" y1="95" x2="210" y2="108" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 2" />
+        </g>
+        <!-- Binary/chars display -->
+        <g id="funnel-bits" opacity="0">
+          <!-- <rect x="140" y="52" width="140" height="22" rx="4" fill="#fef3c7" /> -->
+          <text id="funnel-bits-text" x="210" y="67" text-anchor="middle" font-family="'Courier New',monospace"
+            font-size="12" font-weight="700" fill="#000000"></text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Formula display -->
+    <div class="formula-box" id="formula-box">
+      <span class="fstep">Select a key above and press Next Step to begin</span>
+    </div>
+
+    <!-- Hash table -->
+    <div class="table-title">Hash Table (size = 7)</div>
+    <div class="hash-table" id="hash-table"></div>
+
+    <!-- Legend -->
+    <div class="legend">
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#f8fafc;border:1.5px solid #cbd5e1;"></div> Empty slot
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#fffbeb;border:1.5px solid #f59e0b;"></div> Target index
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#ecfdf5;border:1.5px solid #10b981;"></div> Inserted
+      </div>
+    </div>
+
+    <!-- Step info -->
+    <div class="step-info" id="step-info">
+      <div class="step-num">Ready</div>
+      Pick any key and click <b>Next Step</b> to start the animation.
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button class="btn-secondary" onclick="prevStep()">← Back</button>
+      <button class="btn-primary" onclick="nextStep()">Next Step →</button>
+      <button class="btn-secondary" onclick="autoPlay()">▶ Auto Play</button>
+      <button class="btn-reset" onclick="resetAll()">↺ Reset</button>
+      <span class="step-counter" id="step-counter">Step 0 / 4</span>
+    </div>
+  </div>
+
+  <script>
+    const TABLE_SIZE = 7;
+    let currentKey = 42;
+    let currentStep = 0;
+    let autoTimer = null;
+    let insertedKeys = {}; // index -> key
+
+    const steps = [
+      {
+        id: 'start',
+        info: ['Step 1 of 4 — Input Key', 'The key <b class="code">{KEY}</b> is the value we want to store in the hash table.'],
+        formula: '{KEY}',
+        funnelState: 'show-key',
+      },
+      {
+        id: 'apply',
+        info: ['Step 2 of 4 — Apply Hash Function', 'We pass the key through the hash function: <span class="code">hash(key) = key % {SIZE}</span>'],
+        formula: 'hash({KEY}) = {KEY} % {SIZE}',
+        funnelState: 'show-funnel',
+      },
+      {
+        id: 'compute',
+        info: ['Step 3 of 4 — Compute Index', 'Calculating: <b class="code">{KEY} ÷ {SIZE} = {DIV}</b> remainder <b class="code">{IDX}</b>&nbsp;&nbsp;→&nbsp; index = <b class="code">{IDX}</b>'],
+        formula: '{KEY} % {SIZE} = {IDX}',
+        funnelState: 'show-bits',
+      },
+      {
+        id: 'highlight',
+        info: ['Step 4 of 4 — Highlight Target Bucket', 'Bucket <b class="code">[{IDX}]</b> is selected. The key will be placed here.'],
+        formula: 'Bucket index = {IDX}',
+        funnelState: 'show-arrow',
+      },
+      {
+        id: 'insert',
+        info: ['✅ Inserted!', 'Key <b class="code">{KEY}</b> is stored at index <b class="code">{IDX}</b>. Done!'],
+        formula: 'table[{IDX}] = {KEY}  ✓',
+        funnelState: 'done',
+      },
+    ];
+
+    function buildTable() {
+      const wrap = document.getElementById('hash-table');
+      wrap.innerHTML = '';
+      for (let i = 0; i < TABLE_SIZE; i++) {
+        const bucket = document.createElement('div');
+        bucket.className = 'bucket';
+        bucket.innerHTML = `
+      <div class="bucket-index">[${i}]</div>
+      <div class="bucket-cell" id="cell-${i}">${insertedKeys[i] !== undefined ? insertedKeys[i] : ''}</div>
+    `;
+        if (insertedKeys[i] !== undefined) {
+          setTimeout(() => {
+            document.getElementById(`cell-${i}`).classList.add('filled');
+          }, 10);
+        }
+        wrap.appendChild(bucket);
+      }
+    }
+
+    function buildDots() {
+      const wrap = document.getElementById('progress-dots');
+      wrap.innerHTML = '';
+      for (let i = 0; i < steps.length; i++) {
+        const d = document.createElement('div');
+        d.className = 'dot' + (i < currentStep ? ' done' : i === currentStep ? ' active' : '');
+        wrap.appendChild(d);
+      }
+    }
+
+    function fill(tpl, key) {
+      const idx = key % TABLE_SIZE;
+      return tpl
+        .replace(/{KEY}/g, key)
+        .replace(/{SIZE}/g, TABLE_SIZE)
+        .replace(/{IDX}/g, idx)
+        .replace(/{DIV}/g, Math.floor(key / TABLE_SIZE));
+    }
+
+    function renderFormula(tpl, key) {
+      const idx = key % TABLE_SIZE;
+      const f = document.getElementById('formula-box');
+      const text = fill(tpl, key);
+
+      // Build rich HTML
+      let html = text
+        .replace(/table\[(\d+)\]\s*=\s*(\S+)\s*✓/, (_, i, v) =>
+          `<span class="fkey">table[${i}]</span> <span class="feq">=</span> <span class="fresult">${v}</span> <span style="color:#34d399">✓</span>`)
+        .replace(/hash\((\d+)\)\s*=\s*(\d+)\s*%\s*(\d+)/, (_, k, k2, s) =>
+          `<span class="fkey">hash(${k})</span> <span class="feq">=</span> <span class="fkey">${k2}</span> <span class="fop">%</span> <span class="fmod">${s}</span>`)
+        .replace(/^(\d+)\s*%\s*(\d+)\s*=\s*(\d+)$/, (_, k, s, r) =>
+          `<span class="fkey">${k}</span> <span class="fop">%</span> <span class="fmod">${s}</span> <span class="feq">=</span> <span class="fresult">${r}</span>`)
+        .replace(/^Bucket index\s*=\s*(\d+)$/, (_, r) =>
+          `Bucket index <span class="feq">=</span> <span class="fresult">${r}</span>`)
+        .replace(/^(\d+)$/, k =>
+          `Key: <span class="fkey">${k}</span>`);
+
+      f.innerHTML = html;
+    }
+
+    function setFunnelState(state, key) {
+      const fKey = document.getElementById('funnel-key');
+      const fShape = document.getElementById('funnel-shape');
+      const fArrow = document.getElementById('funnel-arrow');
+      const fBits = document.getElementById('funnel-bits');
+      const fText = document.getElementById('funnel-key-text');
+      const bText = document.getElementById('funnel-bits-text');
+
+      fText.textContent = key;
+      bText.textContent = key + ' % ' + TABLE_SIZE + ' = ' + (key % TABLE_SIZE);
+
+      fKey.style.opacity = state !== 'done' ? '1' : '0';
+      fShape.style.opacity = ['show-funnel', 'show-bits', 'show-arrow', 'done'].includes(state) ? '1' : '0.25';
+      fArrow.style.opacity = ['show-arrow', 'done'].includes(state) ? '1' : '0';
+      fBits.style.opacity = ['show-bits', 'show-arrow'].includes(state) ? '1' : '0';
+    }
+
+    function highlightCell(idx) {
+      for (let i = 0; i < TABLE_SIZE; i++) {
+        const c = document.getElementById(`cell-${i}`);
+        if (!c) continue;
+        c.classList.remove('highlight');
+      }
+      if (idx !== null) {
+        const c = document.getElementById(`cell-${idx}`);
+        if (c) c.classList.add('highlight');
+      }
+    }
+
+    function applyStep(step) {
+      const s = steps[step];
+      const key = currentKey;
+      const idx = key % TABLE_SIZE;
+
+      // Step info
+      const si = document.getElementById('step-info');
+      si.innerHTML = `<div class="step-num">${fill(s.info[0], key)}</div>${fill(s.info[1], key)}`;
+
+      // Formula
+      renderFormula(s.formula, key);
+
+      // Funnel
+      setFunnelState(s.funnelState, key);
+
+      // Highlight
+      if (['highlight', 'insert'].includes(s.id)) {
+        highlightCell(idx);
+      } else {
+        highlightCell(null);
+      }
+
+      // Insert
+      if (s.id === 'insert') {
+        const c = document.getElementById(`cell-${idx}`);
+        if (c && !c.classList.contains('filled')) {
+          c.textContent = key;
+          c.classList.add('filled', 'just-inserted');
+          c.classList.remove('highlight');
+          insertedKeys[idx] = key;
+          setTimeout(() => c.classList.remove('just-inserted'), 600);
+        }
+      }
+
+      // Counter
+      document.getElementById('step-counter').textContent = `Step ${step + 1} / ${steps.length}`;
+
+      // Dots
+      buildDots();
+    }
+
+    function nextStep() {
+      if (currentStep < steps.length) {
+        currentStep++;
+        applyStep(currentStep - 1);
+      }
+    }
+
+    function prevStep() {
+      if (currentStep > 0) {
+        currentStep--;
+        applyStep(currentStep - 1);
+        // If we backed over an insert, rebuild table to remove it
+        const idx = currentKey % TABLE_SIZE;
+        if (currentStep < steps.length) {
+          const c = document.getElementById(`cell-${idx}`);
+          if (c && insertedKeys[idx] === currentKey) {
+            c.textContent = '';
+            c.classList.remove('filled', 'highlight');
+            delete insertedKeys[idx];
+          }
+        }
+      }
+    }
+
+    function autoPlay() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; return; }
+      autoTimer = setInterval(() => {
+        if (currentStep >= steps.length) { clearInterval(autoTimer); autoTimer = null; return; }
+        nextStep();
+      }, 1100);
+    }
+
+    function resetAll() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      currentStep = 0;
+      insertedKeys = {};
+      buildTable();
+      buildDots();
+      document.getElementById('step-info').innerHTML = `<div class="step-num">Ready</div>Pick any key and click <b>Next Step</b> to start the animation.`;
+      document.getElementById('formula-box').innerHTML = `<span class="fstep">Select a key above and press Next Step to begin</span>`;
+      document.getElementById('step-counter').textContent = `Step 0 / ${steps.length}`;
+      setFunnelState('idle', currentKey);
+      highlightCell(null);
+    }
+
+    function selectKey(el, key) {
+      document.querySelectorAll('.key-chip').forEach(c => c.classList.remove('selected'));
+      el.classList.add('selected');
+      currentKey = key;
+      resetAll();
+    }
+
+    // Init
+    buildTable();
+    buildDots();
+    setFunnelState('idle', currentKey);
+  </script>
+
+</body>
+
+</html>
